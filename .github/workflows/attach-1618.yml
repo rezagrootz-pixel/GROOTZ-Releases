@@ -1,0 +1,47 @@
+name: attach-1618
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  attach:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Download and verify the relay chunks
+        env:
+          BASE: https://grootz-asset-relay-fy5a6a-preview.freebuff.site
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, urllib.request
+          base = os.environ["BASE"].rstrip("/")
+          m = json.load(urllib.request.urlopen(base + "/manifest.json", timeout=60))
+          for f in m["files"]:
+              h = hashlib.sha256()
+              with open(f["name"], "wb") as out:
+                  for c in f["chunks"]:
+                      data = urllib.request.urlopen(base + "/" + c["name"], timeout=180).read()
+                      if len(data) != c["size"] or hashlib.sha256(data).hexdigest() != c["sha256"]:
+                          raise SystemExit("chunk mismatch: " + c["name"])
+                      out.write(data)
+                      h.update(data)
+              if h.hexdigest() != f["sha256"]:
+                  raise SystemExit("file mismatch: " + f["name"])
+              print(f["name"], os.path.getsize(f["name"]))
+          PY
+      - name: Upload the assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload v1.6.18 GROOTZ-1.6.18-arm64-v8a.apk GROOTZ-1.6.18-armeabi-v7a.apk \
+            GROOTZ-1.6.18-x86.apk GROOTZ-1.6.18-x86_64.apk GROOTZ-1.6.18-universal.apk SHA256SUMS --clobber
+      - name: Remove this workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/contents/.github/workflows/attach-1618.yml" -q .sha)
+          gh api -X DELETE "repos/${GITHUB_REPOSITORY}/contents/.github/workflows/attach-1618.yml" \
+            -f message="chore: drop the 1.6.18 relay workflow" -f sha="$sha"
