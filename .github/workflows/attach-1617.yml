@@ -1,0 +1,49 @@
+name: attach-1617
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      BASE: https://grootz-asset-relay-fy5a6a-preview.freebuff.site
+    steps:
+      - name: Fetch the parts
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for name in GROOTZ-1.6.17-arm64-v8a.apk GROOTZ-1.6.17-armeabi-v7a.apk GROOTZ-1.6.17-x86.apk GROOTZ-1.6.17-x86_64.apk GROOTZ-1.6.17-universal.apk GROOTZ-1.6.17-source.zip; do
+            rm -f "dist/$name"
+            i=0
+            while :; do
+              part=$(printf "%s.part%03d" "$name" "$i")
+              code=$(curl -sS -o "dist/part.tmp" -w "%{http_code}" "$BASE/$part") || true
+              if [ "$code" != "200" ]; then rm -f "dist/part.tmp"; break; fi
+              cat "dist/part.tmp" >> "dist/$name"
+              i=$((i+1))
+            done
+            [ "$i" -gt 0 ] || { echo "no parts for $name"; exit 1; }
+            echo "$name <- $i parts ($(stat -c%s "dist/$name") bytes)"
+          done
+          rm -f dist/part.tmp
+          curl -fsS -o dist/SHA256SUMS "$BASE/SHA256SUMS"
+
+      - name: Verify checksums
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
+
+      - name: Attach to the release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload v1.6.17 \
+            GROOTZ-1.6.17-arm64-v8a.apk GROOTZ-1.6.17-armeabi-v7a.apk \
+            GROOTZ-1.6.17-x86.apk GROOTZ-1.6.17-x86_64.apk \
+            GROOTZ-1.6.17-universal.apk GROOTZ-1.6.17-source.zip SHA256SUMS \
+            --repo rezagrootz-pixel/GROOTZ-Releases --clobber
