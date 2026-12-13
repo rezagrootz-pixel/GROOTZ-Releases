@@ -16,12 +16,17 @@ jobs:
           python3 - <<'PY'
           import hashlib, json, os, urllib.request
           base = os.environ["BASE"].rstrip("/")
-          m = json.load(urllib.request.urlopen(base + "/manifest.json", timeout=60))
+          hdr = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
+          def get(path):
+              req = urllib.request.Request(base + path, headers=hdr)
+              with urllib.request.urlopen(req, timeout=180) as r:
+                  return r.read()
+          m = json.loads(get("/manifest.json"))
           for f in m["files"]:
               h = hashlib.sha256()
               with open(f["name"], "wb") as out:
                   for c in f["chunks"]:
-                      data = urllib.request.urlopen(base + "/" + c["name"], timeout=180).read()
+                      data = get("/" + c["name"])
                       if len(data) != c["size"] or hashlib.sha256(data).hexdigest() != c["sha256"]:
                           raise SystemExit("chunk mismatch: " + c["name"])
                       out.write(data)
